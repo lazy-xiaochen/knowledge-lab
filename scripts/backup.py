@@ -12,9 +12,7 @@ DB_NAME = re.compile(r"[a-z][a-z0-9_]{0,62}\Z")
 
 def valid_name(value: str) -> str:
     if not DB_NAME.fullmatch(value):
-        raise argparse.ArgumentTypeError(
-            "Use lowercase PostgreSQL identifiers (1–63 characters)."
-        )
+        raise argparse.ArgumentTypeError("Use lowercase PostgreSQL identifiers (1–63 characters).")
     return value
 
 
@@ -26,18 +24,14 @@ def check_archive(archive: Path) -> None:
     with archive.open("rb") as file:
         if file.read(5) != b"PGDMP":
             raise ValueError("Use a trusted PostgreSQL custom-format backup.")
-    subprocess.run(
-        ["pg_restore", "--list", str(archive)], check=True, stdout=subprocess.DEVNULL
-    )
+    subprocess.run(["pg_restore", "--list", str(archive)], check=True, stdout=subprocess.DEVNULL)
 
 
 def create_backup(source: str, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists():
         raise FileExistsError("Backup destination already exists.")
-    with NamedTemporaryFile(
-        dir=destination.parent, suffix=".partial", delete=False
-    ) as handle:
+    with NamedTemporaryFile(dir=destination.parent, suffix=".partial", delete=False) as handle:
         partial = Path(handle.name)
     try:
         run(
@@ -62,9 +56,7 @@ def create_backup(source: str, destination: Path) -> None:
         partial.unlink(missing_ok=True)
 
 
-def restore_backup(
-    source: str, destination: str, archive: Path, owner: str | None
-) -> None:
+def restore_backup(source: str, destination: str, archive: Path, owner: str | None) -> None:
     if destination == source or destination in {"postgres", "template0", "template1"}:
         raise ValueError("Restore requires a new database with a different name.")
     check_archive(archive)
