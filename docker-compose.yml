@@ -55,9 +55,9 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      test: ["CMD", "python", "-c", "from urllib.request import ProxyHandler, build_opener; build_opener(ProxyHandler({})).open('http://127.0.0.1:8000/api/health', timeout=4)"]
       interval: 10s
-      timeout: 5s
+      timeout: 30s
       retries: 8
       start_period: 5s
 
@@ -72,9 +72,9 @@ services:
     ports:
       - "127.0.0.1:${KL_WEB_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      test: ["CMD", "wget", "-q", "-Y", "off", "-T", "4", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
       interval: 10s
-      timeout: 5s
+      timeout: 30s
       retries: 6
     security_opt:
       - no-new-privileges:true
