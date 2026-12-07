@@ -29,7 +29,6 @@ jobs:
     env:
       TEST_POSTGRES_USER: postgres
       TEST_POSTGRES_PASSWORD: db-for-ephemeral-ci-only
-      TEST_POSTGRES_PORT: ${{ services.postgres.ports[5432] }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +44,8 @@ jobs:
       - run: uv run --locked ruff check . ../scripts
       - run: uv run --locked ruff format --check . ../scripts
       - run: uv run --locked pytest -q
+        env:
+          TEST_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
       - name: Audit Python dependencies
         run: |
           uv export --locked --no-emit-project --output-file "$RUNNER_TEMP/python-lock.txt" > /dev/null
