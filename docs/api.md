@@ -1,0 +1,61 @@
+# REST API
+
+通过站点入口访问 `/api/docs` 打开本地托管的 Swagger 界面，`/api/openapi.json` 提供契约。开发时可经 Vite 代理访问两者。认证后的写请求需要 `X-KL-Request: 1`，浏览器发出 `Origin` 时也必须匹配部署配置。Swagger 在当前站点自动添加该请求头。
+
+## 资源及方法
+
+| 方法与路径（省略 `/api`） | 用途 |
+| --- | --- |
+| `GET /health` | 验证数据库连接和初始表可查询。 |
+| `GET /auth/config` | 查询注册开关、附件文件上限及总额度。 |
+| `POST /auth/register`、`POST /auth/login` | 申请账户或登录并设置 Cookie。 |
+| `GET /auth/me`、`PUT /auth/me` | 获取与更新个人资料及设置。 |
+| `POST /auth/logout`、`PUT /auth/password` | 吊销会话，改密码会吊销同账户的全部会话。 |
+| `GET /folders`、`POST /folders` | 查询目录节点和创建文件夹。 |
+| `PUT /folders/{id}`、`DELETE /folders/{id}` | 重命名、移动或删除叶文件夹。删除后其文档移到上一级。 |
+| `GET /tags`、`POST /tags` | 获取所有标签或创建标签。 |
+| `PUT /tags/{id}`、`DELETE /tags/{id}` | 编辑或删除标签。 |
+| `GET /documents`、`POST /documents` | 检索分页列表或创建文档。 |
+| `GET /documents/{id}`、`PATCH /documents/{id}` | 查看内容或按修订号更新文档。 |
+| `POST /documents/{id}/visit` | 记录当前账户的最近阅读时间。 |
+| `DELETE /documents/{id}` | 使用查询参数 `expected_revision` 将文档移入回收站。 |
+| `POST /documents/{id}/restore` | 从回收站恢复。 |
+| `DELETE /documents/{id}/permanent` | 使用查询参数 `expected_revision` 永久删除回收站文档。 |
+| `GET /documents/{id}/versions`、`GET /documents/{id}/versions/{revision}` | 查看历史列表和快照，列表支持 `before` 和 `limit`。 |
+| `POST /documents/{id}/versions/{revision}/restore` | 将快照内容提交为新版本。 |
+| `GET /documents/{id}/links`、`GET /graph` | 查看引用、反向链接和账户的关系图。 |
+| `GET /documents/{id}/attachments`、`POST /documents/{id}/attachments` | 查看附件元信息或用 multipart 参数 `file` 上传。 |
+| `GET /attachments/{id}`、`DELETE /attachments/{id}` | 下载与删除附件。图片下载可使用 `inline=true`。 |
+| `POST /import/markdown` | multipart 参数 `files` 可重复，`folder_id` 可选。 |
+| `GET /documents/{id}/markdown`、`GET /export/knowledge` | 导出单篇 Markdown 或个人知识库 ZIP。 |
+| `GET /stats?timezone=Asia%2FShanghai` | 获取统计及 26 周活动，时区使用 IANA 名称。 |
+
+## 文档检索与更新
+
+列表参数有 `q`、`scope`（`active`、`favorite`、`recent`、`archived`、`trash`）、`folder`（UUID 或 `root`）、可重复的 `tag`、`sort`、`page`、`page_size`。多个标签取交集。响应包含 `items`、`total`、`page`、`page_size`。收藏和最近阅读视图只显示未归档且未删除的文档。
+
+```json
+{
+  "expected_revision": 4,
+  "title": "数据库笔记",
+  "body": "本次保存的 Markdown 内容",
+  "folder_id": null
+}
+```
+
+`PATCH` 只修改显式提交的字段。将 `folder_id` 设为 `null` 移到根目录，将 `tag_ids` 设为空列表移除标签。修订号冲突时，保留本地编辑并读取服务端最新内容，提示用户处理冲突后提交。正文中采用 `[标题](/documents/<UUID>)` 建立引用。
+
+## 状态码
+
+成功响应使用 200、201 或 204。401 要求登录或会话已失效。403 用于不允许的请求来源或关闭的注册。不存在和非本人资源统一返回 404。409 用于版本冲突、重名、目录循环或附件额度不足。413 为大小超限，415 为文件类型无效，422 为输入校验错误，429 为限流，503 为暂时性数据库故障。
+
+```json
+{
+  "error": {
+    "code": "revision_conflict",
+    "message": "文档已更新，请先对比服务器版本"
+  }
+}
+```
+
+响应头的 `X-Request-Id` 可用于查询服务器错误日志。身份相关输入、验证失败的原始值和内部异常详情不在响应体内回显。
