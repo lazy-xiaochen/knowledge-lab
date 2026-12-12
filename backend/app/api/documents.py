@@ -59,8 +59,7 @@ def list_documents(
 @router.post("/documents", status_code=201, response_model=DocumentOut)
 def create_document(payload: DocumentCreate, db: Db, user: CurrentUser):
     item = documents.create(db, user.id, payload)
-    db.commit()
-    return knowledge.detail(db, item)
+    return documents.commit_detail(db, item)
 
 
 @router.get("/documents/{document_id}", response_model=DocumentOut)
@@ -71,8 +70,7 @@ def document(document_id: UUID, db: Db, user: CurrentUser):
 @router.patch("/documents/{document_id}", response_model=DocumentOut)
 def patch_document(document_id: UUID, payload: DocumentPatch, db: Db, user: CurrentUser):
     item = knowledge.document(db, user.id, document_id, visible=True)
-    documents.patch(db, item, payload)
-    return knowledge.detail(db, item)
+    return documents.patch(db, item, payload)
 
 
 @router.post("/documents/{document_id}/visit", status_code=204)
@@ -102,8 +100,7 @@ def restore(document_id: UUID, payload: Revision, db: Db, user: CurrentUser):
     if item.deleted_at is not None:
         item.deleted_at = None
         item.revision += 1
-    db.commit()
-    return knowledge.detail(db, item)
+    return documents.commit_detail(db, item)
 
 
 @router.delete("/documents/{document_id}/permanent", status_code=204)
@@ -156,8 +153,7 @@ def restore_version(document_id: UUID, revision: int, payload: Revision, db: Db,
     item.body = snapshot.body
     item.updated_at = now()
     documents.save_snapshot(db, item)
-    db.commit()
-    return knowledge.detail(db, item)
+    return documents.commit_detail(db, item)
 
 
 @router.get("/documents/{document_id}/links", response_model=Links)

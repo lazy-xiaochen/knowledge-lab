@@ -90,35 +90,56 @@ export function HistoryPanel({ doc, close, restore }: {
   const [pending, setPending] = useState(false)
   const base = '/documents/' + doc.id + '/versions'
   const before = historyPage.at(-1)
-  const versions = useResource<VersionSummary[]>(base + (before ? '?before=' + before : ''))
-  const details = useResource<Version>(selected ? base + '/' + selected : null)
-  return <Modal title="文档历史" description="可预览历史内容。恢复会生成新的版本。" close={close} wide>
+  const versions = useResource<VersionSummary[]>(base + (before ? '?before=' + before : ''), doc.revision)
+  const revision = selected ?? versions.data?.[0]?.revision
+  const details = useResource<Version>(revision ? base + '/' + revision : null)
+  const snapshot = details.data
+  function changePage(next: number[]) {
+    setHistoryPage(next)
+    setSelected(undefined)
+  }
+
+  return <Modal title="文档历史" description="对照已保存的正文。恢复后会生成新版本，原记录仍然保留。" close={close} wide>
     {versions.error && <ErrorNotice message={versions.error} retry={versions.retry} />}
     {versions.loading && <p role="status">正在读取历史…</p>}
-    <ul className="item-list">{versions.data?.map(version =>
-      <li key={version.revision}><button className={'text-button item-title' + (selected === version.revision ? ' current' : '')}
-        onClick={() => setSelected(version.revision)}>r{version.revision} · {version.title}
-        <small>{localDate(version.created_at, true)}</small></button></li>)}</ul>
-    {versions.data?.length === 0 && <p className="muted">没有更多版本。</p>}
-    {(historyPage.length > 0 || versions.data?.length === 30) && <div className="pager">
-      <button className="button soft" disabled={!historyPage.length} onClick={() => setHistoryPage(p => p.slice(0, -1))}>较新</button>
-      <button className="button soft" disabled={versions.data?.length !== 30} onClick={() => {
-        const last = versions.data?.at(-1)
-        if (last) setHistoryPage(p => [...p, last.revision])
-      }}>更早</button>
-    </div>}
-    {details.error && <ErrorNotice message={details.error} retry={details.retry} />}
-    {details.loading && <p role="status">正在读取版本…</p>}
-    {details.data && <section className="file-preview">
-      <h3>{details.data.title}</h3>
-      <pre className="text-preview">{details.data.body || '空文档'}</pre>
-      {!doc.deleted_at && <button className="button primary" disabled={pending || details.data.revision === doc.revision}
-        onClick={async () => {
-          if (!details.data || !confirm('恢复这个历史版本？当前内容仍保留在历史记录。')) return
-          setPending(true)
-          if (await restore(details.data.revision)) close()
-          setPending(false)
-        }}>恢复为当前版本</button>}
-    </section>}
+    <div className="history-panel">
+      <section aria-label="版本列表">
+        <ul className="version-list">{versions.data?.map(version =>
+          <li key={version.revision}><button aria-pressed={revision === version.revision}
+            onClick={() => setSelected(version.revision)}>
+            <b>r{version.revision}</b>
+            <time dateTime={version.created_at}>{localDate(version.created_at, true)}</time>
+            <span>{version.title}</span>
+          </button></li>)}</ul>
+        {versions.data?.length === 0 && <p className="muted">没有更多版本。</p>}
+        {(historyPage.length > 0 || versions.data?.length === 30) && <div className="pager">
+          <button className="button soft" disabled={!historyPage.length}
+            onClick={() => changePage(historyPage.slice(0, -1))}>较新</button>
+          <button className="button soft" disabled={versions.data?.length !== 30} onClick={() => {
+            const last = versions.data?.at(-1)
+            if (last) changePage([...historyPage, last.revision])
+          }}>更早</button>
+        </div>}
+      </section>
+      <section className="version-content" aria-live="polite">
+        {details.error && <ErrorNotice message={details.error} retry={details.retry} />}
+        {details.loading && <p role="status">正在读取版本…</p>}
+        {snapshot && <>
+          <h3><b>r{snapshot.revision}</b> {snapshot.revision === doc.revision ? '当前版本' : '所选版本'} · {snapshot.title}</h3>
+          <pre tabIndex={0} className="text-preview">{snapshot.body || '空文档'}</pre>
+          {snapshot.revision !== doc.revision && <>
+            <h3><b>r{doc.revision}</b> 当前已保存 · {doc.title}</h3>
+            <pre tabIndex={0} className="text-preview">{doc.body || '空文档'}</pre>
+            {!doc.deleted_at && <button className="button primary" disabled={pending}
+              onClick={async () => {
+                if (!confirm('恢复 r' + snapshot.revision + '？当前内容仍保留在历史记录。')) return
+                setPending(true)
+                if (await restore(snapshot.revision)) close()
+                setPending(false)
+              }}>{pending ? '正在恢复…' : '恢复为当前版本'}</button>}
+          </>}
+        </>}
+      </section>
+    </div>
   </Modal>
 }

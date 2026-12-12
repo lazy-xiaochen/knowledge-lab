@@ -7,6 +7,8 @@
 **/venv
 **/node_modules
 **/__pycache__
+**/*.py[cod]
+**/*.tsbuildinfo
 **/.pytest_cache
 **/.ruff_cache
 **/.mypy_cache
@@ -33,6 +35,9 @@
 **/*.db
 **/*.zip
 **/*.tar*
+**/*.tgz
+**/*.bundle
+**/*.qcow2
 **/*.pgpass
 **/.pgpass
 **/*.pem
@@ -53,6 +58,10 @@
 **/.idea
 **/test-results
 **/playwright-report
+**/blob-report
+**/.auth
+**/storageState.json
+**/storage-state.json
 docs
 **/.envrc
 **/*.env

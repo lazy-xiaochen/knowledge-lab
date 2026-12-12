@@ -9,7 +9,15 @@ from app.core.errors import conflict, missing
 from app.models.base import now
 from app.models.knowledge import Document, DocumentLink, DocumentTag, Tag, Version
 from app.repositories import knowledge
-from app.schemas.knowledge import DocumentCreate, DocumentPatch, Edge, Graph, Links, Reference
+from app.schemas.knowledge import (
+    DocumentCreate,
+    DocumentOut,
+    DocumentPatch,
+    Edge,
+    Graph,
+    Links,
+    Reference,
+)
 
 markdown = MarkdownIt("commonmark", {"html": False})
 document_link = re.compile(r"/documents/([a-f0-9-]{36})\Z", re.I)
@@ -85,7 +93,14 @@ def create(db: Session, owner: UUID, data: DocumentCreate) -> Document:
     return item
 
 
-def patch(db: Session, item: Document, data: DocumentPatch) -> None:
+def commit_detail(db: Session, item: Document) -> DocumentOut:
+    # Resolve tags while the owner lock is held. A failed lookup must abort the write.
+    result = knowledge.detail(db, item)
+    db.commit()
+    return result
+
+
+def patch(db: Session, item: Document, data: DocumentPatch) -> DocumentOut:
     check_revision(item, data.expected_revision)
     changes = data.model_dump(exclude_unset=True, exclude={"expected_revision"})
     if changes.get("folder_id") is not None:
@@ -101,7 +116,7 @@ def patch(db: Session, item: Document, data: DocumentPatch) -> None:
     if {"title", "body"} & changes.keys():
         item.updated_at = now()
         save_snapshot(db, item)
-    db.commit()
+    return commit_detail(db, item)
 
 
 def version(db: Session, item: Document, revision: int) -> Version:

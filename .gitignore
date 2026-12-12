@@ -37,6 +37,9 @@ logs/
 *.zip
 *.tar
 *.tar.gz
+*.tgz
+*.bundle
+*.qcow2
 *.pgpass
 .pgpass
 *.pem
@@ -60,6 +63,10 @@ id_ed25519*
 Thumbs.db
 test-results/
 playwright-report/
+blob-report/
+.auth/
+storageState.json
+storage-state.json
 .envrc
 *.env
 .npmrc

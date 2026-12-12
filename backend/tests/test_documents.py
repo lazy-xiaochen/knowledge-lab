@@ -1,11 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.db import get_engine
 from app.models.knowledge import Document
+from app.repositories import knowledge
 
 
 def create(client, title: str, **data) -> dict:
@@ -97,6 +98,38 @@ def test_revision_conflict_and_version_restore(registered, new_client):
     assert client.get(path + "/versions/2").json()["body"] == "Version two."
 
 
+def test_failed_save_detail_rolls_back_body_history_links_and_tags(registered, monkeypatch):
+    client, _, _ = registered()
+    target = create(client, "引用目标")
+    tag = client.post("/api/tags", json={"name": "原标签"}).json()
+    original = create(client, "原文", body="原始正文", tag_ids=[tag["id"]])
+    path = "/api/documents/" + original["id"]
+
+    def fail_tag_read(db, owner, ids):
+        # Fail the response lookup after all writes have reached PostgreSQL.
+        db.flush()
+        db.execute(text("SELECT 1 / 0"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(knowledge, "document_tags", fail_tag_read)
+        failed = client.patch(
+            path,
+            json={
+                "expected_revision": 1,
+                "body": f"[新链接](/documents/{target['id']})",
+                "tag_ids": [],
+            },
+        )
+    assert failed.status_code == 500
+    assert failed.json()["error"]["code"] == "server_error"
+    assert client.get(path).json() == original
+    assert [v["revision"] for v in client.get(path + "/versions").json()] == [1]
+    assert client.get(path + "/links").json()["outbound"] == []
+    retry = client.patch(path, json={"expected_revision": 1, "body": "重新保存"})
+    assert retry.status_code == 200
+    assert client.get(path + "/versions/2").json()["body"] == "重新保存"
+
+
 def test_two_concurrent_edits_never_both_commit(registered, new_client):
     client, _, _ = registered()
     alternate = new_client()
@@ -114,6 +147,8 @@ def test_two_concurrent_edits_never_both_commit(registered, new_client):
     assert sorted(response.status_code for response in assertions) == [200, 409]
     winner = next(response.json()["body"] for response in assertions if response.status_code == 200)
     assert client.get(path).json()["body"] == winner
+    assert [v["revision"] for v in client.get(path + "/versions").json()] == [2, 1]
+    assert client.get(path + "/versions/2").json()["body"] == winner
 
 
 def test_chinese_english_literal_search_ranking_tags_and_pages(registered):

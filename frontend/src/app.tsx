@@ -1,12 +1,12 @@
 import {
-  Activity, Archive, BookOpen, ChevronDown, ChevronLeft, ChevronRight, FileText, Folder as FolderIcon,
+  Activity, Archive, ArrowDownWideNarrow, BookOpen, ChevronDown, ChevronLeft, ChevronRight, FileText, Folder as FolderIcon,
   FolderClosed, FolderOpen, History, List, Menu, MoreHorizontal, Network, Plus, Search, Settings,
-  SlidersHorizontal, Star, Tag as TagIcon, Trash2, X,
+  Pin, SearchX, SlidersHorizontal, Star, Trash2, X,
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, messageOf, SESSION_EXPIRED } from './api'
 import { SignIn } from './auth'
-import { Brand, ErrorNotice, Highlight, Modal } from './components'
+import { Brand, ErrorNotice, Highlight, Modal, TagDot } from './components'
 import { clearDrafts, hasDrafts } from './drafts'
 import { localDate, useDebounce, useResource, useTheme } from './hooks'
 import type { DocumentPage, Folder, KnowledgeDocument, Scope, Sort, Tag, User } from './types'
@@ -77,7 +77,10 @@ function Workspace({ user, update, onSignOut, notify }: {
   const [catalogDialog, setCatalogDialog] = useState<CatalogDialog>()
   const [revision, setRevision] = useState(0)
   const [catalogRevision, setCatalogRevision] = useState(0)
-  const settled = useDebounce(query.trim(), 250)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const previousPane = useRef<Pane>('list')
+  const debounced = useDebounce(query.trim(), 250)
+  const settled = query.trim() ? debounced : ''
   const invalidate = useCallback(() => setRevision(value => value + 1), [])
   const folders = useResource<Folder[]>('/folders', catalogRevision)
   const labels = useResource<Tag[]>('/tags', catalogRevision)
@@ -87,7 +90,7 @@ function Workspace({ user, update, onSignOut, notify }: {
   if (folder) parameters.set('folder', folder)
   tags.forEach(value => parameters.append('tag', value))
   const documents = useResource<DocumentPage>(view === 'documents' ? '/documents?' + parameters.toString() : null, revision)
-  const document = useResource<KnowledgeDocument>(id ? '/documents/' + id : null)
+  const detail = useResource<KnowledgeDocument>(id ? '/documents/' + id : null)
   const visited = useRef<string | null>(null)
 
   useEffect(() => {
@@ -102,13 +105,34 @@ function Workspace({ user, update, onSignOut, notify }: {
   }, [])
 
   useEffect(() => {
-    const item = document.data
+    const item = detail.data
     if (!item || item.deleted_at || visited.current === item.id) return
     visited.current = item.id
     api('/documents/' + item.id + '/visit', { method: 'POST' }).then(invalidate, () => {
       // Opening a document still works if its recent-read update is temporarily unavailable.
     })
-  }, [document.data, invalidate])
+  }, [detail.data, invalidate])
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || document.querySelector('[role="dialog"]')) return
+      if (event.key === 'Escape' && pane === 'nav') setPane(previousPane.current)
+      if (event.key !== '/' || event.ctrlKey || event.altKey || event.metaKey ||
+          (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable]'))) return
+      if (searchInput.current?.getClientRects().length) {
+        event.preventDefault()
+        searchInput.current.focus()
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [pane])
+
+  function clearSearch() {
+    setQuery('')
+    setPage(1)
+    searchInput.current?.focus()
+  }
 
   function open(next: string) {
     if (routeDocument() !== next) history.pushState(null, '', '/documents/' + next)
@@ -190,70 +214,84 @@ function Workspace({ user, update, onSignOut, notify }: {
   const placeholders = scope === 'trash' ? '回收站中暂无文档。' : scope === 'favorite' ? '还没有收藏的文档。' :
     scope === 'recent' ? '打开文档后，会在这里保留最近阅读记录。' : scope === 'archived' ? '还没有归档的文档。' : '这个视图下还没有文档。'
 
+  const brand = <button className="brand-button" aria-label="返回全部文档"
+    onClick={() => { closeDocument(); browse('active') }}><Brand /></button>
+  const account = <button className="account-button" aria-label="账户设置" onClick={() => setSettings(true)}>
+    <span className="avatar">{Array.from(user.display_name)[0]}</span><span>{user.display_name}</span><Settings size={17} />
+  </button>
+  const searching = query.trim() !== settled || (documents.loading && !documents.data)
   return <div className="app-shell">
     <header className="topbar">
-      <button className="brand-button" aria-label="返回全部文档" onClick={() => { closeDocument(); browse('active') }}><Brand /></button>
+      {brand}
       <nav className="mobile-navigation" aria-label="移动端导航">
-        <button className="icon-button" aria-label="打开导航" aria-pressed={pane === 'nav'} onClick={() => setPane(pane === 'nav' ? 'list' : 'nav')}><Menu size={20} /></button>
+        <button className="icon-button" aria-label={pane === 'nav' ? '关闭导航' : '打开导航'} aria-expanded={pane === 'nav'}
+          onClick={() => {
+            if (pane === 'nav') setPane(previousPane.current)
+            else { previousPane.current = pane; setPane('nav') }
+          }}>{pane === 'nav' ? <X size={20} /> : <Menu size={20} />}</button>
         <button className="icon-button" aria-label="返回文档列表" aria-pressed={pane === 'list'}
           onClick={() => { setView('documents'); setPane('list') }}><List size={20} /></button>
         {id && <button className="icon-button" aria-label="打开当前文档" aria-pressed={pane === 'detail' && view === 'documents'}
           onClick={() => { setView('documents'); setPane('detail') }}><FileText size={19} /></button>}
       </nav>
-      <button className="account-button" aria-label="账户设置" onClick={() => setSettings(true)}>
-        <span className="avatar">{Array.from(user.display_name)[0]}</span><span>{user.display_name}</span><Settings size={16} />
-      </button>
+      {account}
     </header>
     <main className={'workspace pane-' + pane + ' view-' + view}>
       <aside className="sidebar" aria-label="知识库导航">
+        {brand}
         <button className="button primary new-document" onClick={() => setCreating(true)}><Plus size={17} /> 新建文档</button>
-        <div className="nav-group"><div className="section-label">知识库</div>
-          {scopes.map(([key, label, Icon]) => <button key={key} className={'nav-row' +
-            (scope === key && view === 'documents' && !folder ? ' current' : '')} onClick={() => browse(key)}>
-            <Icon size={17} />{label}</button>)}
+        <div className="sidebar-scroll">
+          <div className="nav-group"><div className="section-label">知识库</div>
+            {scopes.map(([key, label, Icon]) => <button key={key} className={'nav-row' +
+              (scope === key && view === 'documents' && !folder ? ' current' : '')} onClick={() => browse(key)}>
+              <Icon size={17} />{label}</button>)}
+          </div>
+          <div className="nav-group">
+            <div className="section-label">文件夹<button className="icon-button" aria-label="新建文件夹" title="新建文件夹"
+              onClick={() => setCatalogDialog({ kind: 'folder' })}><Plus size={16} /></button></div>
+            {folders.error && <ErrorNotice message={folders.error} retry={folders.retry} />}
+            {folders.loading && !folders.data && <p className="sidebar-empty" role="status">正在加载目录…</p>}
+            <button className={'nav-row' + (folder === 'root' && view === 'documents' ? ' current' : '')}
+              onClick={() => chooseFolder('root')}><FolderIcon size={16} />根目录</button>
+            <FolderTree folders={folders.data ?? []} selected={view === 'documents' ? folder : null} choose={chooseFolder}
+              manage={item => setCatalogDialog({ kind: 'folder', item })} />
+          </div>
+          <div className="nav-group">
+            <div className="section-label">标签<button className="icon-button" aria-label="新建标签" title="新建标签"
+              onClick={() => setCatalogDialog({ kind: 'tag' })}><Plus size={16} /></button></div>
+            {labels.error && <ErrorNotice message={labels.error} retry={labels.retry} />}
+            {labels.loading && !labels.data && <p className="sidebar-empty" role="status">正在加载标签…</p>}
+            {labels.data?.length === 0 && <p className="sidebar-empty">还没有标签</p>}
+            {labels.data?.map(item => <div className={'tree-row tag-row' + (tags.includes(item.id) ? ' current' : '')} key={item.id}>
+              <button className="folder-title" aria-pressed={tags.includes(item.id)} onClick={() => chooseTag(item.id)}>
+                <TagDot name={item.name} /><span>{item.name}</span></button>
+              <button className="icon-button tree-manage" aria-label={'管理标签 ' + item.name} title="管理标签"
+                onClick={() => setCatalogDialog({ kind: 'tag', item })}><MoreHorizontal size={15} /></button>
+            </div>)}
+          </div>
+          <div className="nav-group nav-footer"><div className="section-label">工具</div>
+            <button className={'nav-row' + (view === 'graph' ? ' current' : '')} onClick={() => showInsight('graph')}>
+              <Network size={17} />关系图谱</button>
+            <button className={'nav-row' + (view === 'stats' ? ' current' : '')} onClick={() => showInsight('stats')}>
+              <Activity size={17} />知识统计</button>
+          </div>
         </div>
-        <div className="nav-group">
-          <div className="section-label">文件夹<button className="icon-button" aria-label="新建文件夹" title="新建文件夹"
-            onClick={() => setCatalogDialog({ kind: 'folder' })}><Plus size={16} /></button></div>
-          {folders.error && <ErrorNotice message={folders.error} retry={folders.retry} />}
-          {folders.loading && !folders.data && <p className="sidebar-empty" role="status">正在加载目录…</p>}
-          <button className={'nav-row' + (folder === 'root' && view === 'documents' ? ' current' : '')}
-            onClick={() => chooseFolder('root')}><FolderIcon size={16} />根目录</button>
-          <FolderTree folders={folders.data ?? []} selected={view === 'documents' ? folder : null} choose={chooseFolder}
-            manage={item => setCatalogDialog({ kind: 'folder', item })} />
-        </div>
-        <div className="nav-group">
-          <div className="section-label">标签<button className="icon-button" aria-label="新建标签" title="新建标签"
-            onClick={() => setCatalogDialog({ kind: 'tag' })}><Plus size={16} /></button></div>
-          {labels.error && <ErrorNotice message={labels.error} retry={labels.retry} />}
-          {labels.loading && !labels.data && <p className="sidebar-empty" role="status">正在加载标签…</p>}
-          {labels.data?.length === 0 && <p className="sidebar-empty">还没有标签</p>}
-          {labels.data?.map(item => <div className={'tree-row tag-row' + (tags.includes(item.id) ? ' current' : '')} key={item.id}>
-            <button className="folder-title" aria-pressed={tags.includes(item.id)} onClick={() => chooseTag(item.id)}>
-              <TagIcon size={15} /><span>{item.name}</span></button>
-            <button className="icon-button tree-manage" aria-label={'管理标签 ' + item.name} title="管理标签"
-              onClick={() => setCatalogDialog({ kind: 'tag', item })}><MoreHorizontal size={15} /></button>
-          </div>)}
-        </div>
-        <div className="nav-group nav-footer"><div className="section-label">工具</div>
-          <button className={'nav-row' + (view === 'graph' ? ' current' : '')} onClick={() => showInsight('graph')}>
-            <Network size={17} />关系图谱</button>
-          <button className={'nav-row' + (view === 'stats' ? ' current' : '')} onClick={() => showInsight('stats')}>
-            <Activity size={17} />知识统计</button>
-          <button className="nav-row" onClick={() => setSettings(true)}><Settings size={17} />设置</button>
-        </div>
+        {account}
       </aside>
       {view === 'documents' ? <>
         <section className="document-list" aria-label="文档列表">
           <header className="list-top">
-            <div className="list-heading"><h1>{caption}</h1><span>{total} 篇</span></div>
-            <label className="search-field"><Search size={17} />
-              <input type="search" aria-label="搜索文档" placeholder="搜索标题或正文" maxLength={120}
+            <div className="list-heading"><h1>{settled ? '搜索结果' : caption}</h1>
+              <span role="status">{searching ? '正在查找…' : documents.error ? '读取失败' : total + ' 篇'}</span></div>
+            <div className="search-field"><Search size={17} />
+              <input ref={searchInput} type="search" aria-label="搜索文档" aria-keyshortcuts="/" placeholder="搜索标题或正文" maxLength={120}
+                onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) clearSearch() }}
                 value={query} onChange={event => { setQuery(event.target.value); setPage(1) }} />
-              {query && <button className="icon-button" aria-label="清除搜索" onClick={() => { setQuery(''); setPage(1) }}><X size={14} /></button>}
-            </label>
+              {query ? <button className="icon-button" aria-label="清除搜索" onClick={clearSearch}><X size={16} /></button> : <kbd>/</kbd>}
+            </div>
+            {settled && <p className="search-scope">搜索范围 · {caption}</p>}
             <div className="list-options">
-              <label className="sr-only" htmlFor="document-sort">排序方式</label>
+              <label htmlFor="document-sort"><ArrowDownWideNarrow size={15} /><span className="sr-only">排序方式</span></label>
               <select id="document-sort" value={sort} onChange={event => { setSort(event.target.value as Sort); setPage(1) }}>
                 <option value="relevance">{settled ? '相关度优先' : scope === 'recent' ? '最近阅读' : '最近编辑'}</option>
                 <option value="edited">按编辑时间</option><option value="viewed">按阅读时间</option>
@@ -266,25 +304,29 @@ function Workspace({ user, update, onSignOut, notify }: {
               <button key={tag.id} className="pill" onClick={() => chooseTag(tag.id)}>{tag.name}<X size={12} /></button>)}</div>}
           </header>
           {documents.error && <ErrorNotice message={documents.error} retry={documents.retry} />}
-          {documents.loading && !documents.data && <p className="list-empty" role="status">正在读取文档…</p>}
-          {documents.data?.items.length === 0 && <div className="list-empty">
-            <FileText size={24} /><p>{settled || tags.length ? '没有匹配的文档。' : placeholders}</p>
+          {searching && <p className="list-empty">{query.trim() ? '正在查找匹配的文档…' : '正在读取文档…'}</p>}
+          {!searching && documents.data?.items.length === 0 && <div className="list-empty" role="status">
+            {settled ? <><SearchX size={30} /><strong>没有匹配的文档</strong>
+              <p>试试更短的关键词，或检查搜索范围。</p>
+              <button className="button soft" onClick={clearSearch}>清空关键词</button></> :
+              <><FileText size={24} /><p>{tags.length ? '没有匹配的文档。' : placeholders}</p></>}
             {page > 1 && <button className="button soft" onClick={() => setPage(pageCount)}>返回有效页</button>}
             {scope === 'active' && !settled && page === 1 && <button className="text-button" onClick={() => setCreating(true)}>新建文档</button>}
           </div>}
-          <ul className="document-items">{documents.data?.items.map(item => <li key={item.id}>
+          <ul className="document-items" aria-busy={searching}>{!searching && documents.data?.items.map(item => <li key={item.id}>
             <button className={'document-row' + (id === item.id ? ' selected' : '')} aria-current={id === item.id ? 'page' : undefined}
               onClick={() => open(item.id)}>
               <span className="document-row-title">
-                <FileText size={16} /><strong><Highlight text={item.title} query={settled} /></strong>
-                {item.pinned && <span title="已置顶" className="pinned-dot" />}
+                <strong><Highlight text={item.title} query={settled} /></strong>
+                {item.pinned && <Pin size={14} aria-label="已置顶" />}
+                {item.favorite && <Star size={15} className="favorite-star" aria-label="已收藏" />}
               </span>
               {item.snippet && <span className="snippet"><Highlight text={item.snippet} query={settled} /></span>}
               <span className="document-row-meta">
                 <time dateTime={(scope === 'recent' && item.last_viewed_at) || item.updated_at}>
                   {localDate((scope === 'recent' && item.last_viewed_at) || item.updated_at)}</time>
-                {labels.data?.filter(tag => item.tag_ids.includes(tag.id)).slice(0, 2).map(tag => <small key={tag.id}>#{tag.name}</small>)}
-                {item.favorite && <Star size={12} />}
+                {labels.data?.filter(tag => item.tag_ids.includes(tag.id)).slice(0, 2).map(tag =>
+                  <small key={tag.id}><TagDot name={tag.name} />{tag.name}</small>)}
               </span>
             </button>
           </li>)}</ul>
@@ -295,13 +337,13 @@ function Workspace({ user, update, onSignOut, notify }: {
           </div>}
         </section>
         <section className="detail-pane" aria-label="文档详情">
-          {document.error && <ErrorNotice message={document.error} retry={document.retry} />}
-          {document.loading && !document.data && <p className="pane-status" role="status">正在打开文档…</p>}
+          {detail.error && <ErrorNotice message={detail.error} retry={detail.retry} />}
+          {detail.loading && !detail.data && <p className="pane-status" role="status">正在打开文档…</p>}
           {!id && <div className="workspace-empty"><span><BookOpen size={33} strokeWidth={1.4} /></span>
             <h2>打开一篇文档</h2><p>从列表选择已有内容，或用 Markdown 开始记录。</p>
             <button className="button primary" onClick={() => setCreating(true)}><Plus size={17} />新建文档</button></div>}
-          {document.data && <Suspense fallback={<p className="pane-status" role="status">正在加载编辑器…</p>}>
-            <Editor key={document.data.id} initial={document.data} user={user} folders={folders.data ?? []} tags={labels.data ?? []}
+          {detail.data && <Suspense fallback={<p className="pane-status" role="status">正在加载编辑器…</p>}>
+            <Editor key={detail.data.id} initial={detail.data} user={user} folders={folders.data ?? []} tags={labels.data ?? []}
               open={open} removed={closeDocument} invalidate={invalidate} notify={notify} />
           </Suspense>}
         </section>

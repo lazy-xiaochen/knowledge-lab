@@ -21,8 +21,7 @@ def import_markdown(
     user: CurrentUser,
     folder_id: Annotated[UUID | None, Form()] = None,
 ):
-    items = transfer.import_markdown(db, user.id, files, folder_id)
-    return [knowledge.detail(db, item) for item in items]
+    return transfer.import_markdown(db, user.id, files, folder_id)
 
 
 @router.get("/documents/{document_id}/markdown")

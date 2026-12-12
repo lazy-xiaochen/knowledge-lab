@@ -15,7 +15,7 @@ from app.core.db import get_engine
 from app.core.errors import Problem
 from app.models.knowledge import Attachment, Document, DocumentLink, Folder, Tag
 from app.repositories import knowledge
-from app.schemas.knowledge import DocumentCreate, DocumentSummary, FolderOut, TagOut
+from app.schemas.knowledge import DocumentCreate, DocumentOut, DocumentSummary, FolderOut, TagOut
 from app.services import documents, storage
 
 IMPORT_FILE_BYTES = 2_400_000
@@ -26,7 +26,7 @@ def import_markdown(
     owner: UUID,
     files: list[UploadFile],
     folder_id: UUID | None,
-) -> list[Document]:
+) -> list[DocumentOut]:
     if not 1 <= len(files) <= 25:
         raise Problem(422, "invalid_import_count", "每次请选择 1 至 25 个 Markdown 文件")
     payloads = []
@@ -47,7 +47,8 @@ def import_markdown(
             )
         except (UnicodeError, ValidationError) as error:
             raise Problem(422, "invalid_markdown", "请检查文件名、UTF-8 编码和内容长度") from error
-    items = [documents.create(db, owner, payload) for payload in payloads]
+    # Markdown imports have no tags. Prepare the whole response before committing.
+    items = [DocumentOut.model_validate(documents.create(db, owner, data)) for data in payloads]
     db.commit()
     return items
 

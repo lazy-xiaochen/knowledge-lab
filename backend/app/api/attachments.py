@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Response, UploadFile
 from sqlalchemy import select
+from sqlalchemy.orm import undefer
 
 from app.api.deps import Config, CurrentUser, Db
 from app.core.errors import Problem, missing
@@ -37,13 +38,17 @@ def upload(document_id: UUID, file: UploadFile, db: Db, user: CurrentUser, confi
     return storage.save(db, item, file.filename or "", data, config.kl_storage_max_bytes)
 
 
-def owned_attachment(db: Db, user: CurrentUser, attachment_id: UUID) -> Attachment:
-    item = db.scalar(
-        select(Attachment).where(
-            Attachment.owner_id == user.id,
-            Attachment.id == attachment_id,
-        )
+def owned_attachment(
+    db: Db, user: CurrentUser, attachment_id: UUID, *, with_content: bool = False
+) -> Attachment:
+    query = select(Attachment).where(
+        Attachment.owner_id == user.id,
+        Attachment.id == attachment_id,
     )
+    if with_content:
+        # Fetch the bytes in the same snapshot as the ownership check.
+        query = query.options(undefer(Attachment.content))
+    item = db.scalar(query)
     if item is None:
         raise missing()
     return item
@@ -51,7 +56,7 @@ def owned_attachment(db: Db, user: CurrentUser, attachment_id: UUID) -> Attachme
 
 @router.get("/attachments/{attachment_id}")
 def download(attachment_id: UUID, db: Db, user: CurrentUser, inline: bool = False):
-    item = owned_attachment(db, user, attachment_id)
+    item = owned_attachment(db, user, attachment_id, with_content=True)
     disposition = "inline" if inline and item.mime.startswith("image/") else "attachment"
     return Response(
         item.content,

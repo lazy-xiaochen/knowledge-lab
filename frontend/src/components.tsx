@@ -1,6 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { FlaskConical, RotateCw, X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+
+export function TagDot({ name }: { name: string }) {
+  const tone = Array.from(name).reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 7, 0)
+  return <i className={'tag-dot tone-' + tone} aria-hidden="true" />
+}
 
 export function Brand() {
   return <span className="brand"><span className="brand-mark"><FlaskConical size={19} /></span>
@@ -10,10 +15,17 @@ export function Brand() {
 export function Modal({ title, description, children, close, wide = false }: {
   title: string; description?: string; children: ReactNode; close: () => void; wide?: boolean
 }) {
+  const [opener] = useState(() => document.activeElement)
   return <Dialog.Root open onOpenChange={value => { if (!value) close() }}>
     <Dialog.Portal>
       <Dialog.Overlay className="modal-overlay" />
-      <Dialog.Content className={'modal' + (wide ? ' modal-wide' : '')}>
+      <Dialog.Content className={'modal' + (wide ? ' modal-wide' : '')}
+        onCloseAutoFocus={event => {
+          if (opener instanceof HTMLElement && opener.isConnected) {
+            event.preventDefault()
+            opener.focus({ preventScroll: true })
+          }
+        }}>
         <header className="modal-heading">
           <div><Dialog.Title>{title}</Dialog.Title>
             <Dialog.Description className={description ? '' : 'sr-only'}>
