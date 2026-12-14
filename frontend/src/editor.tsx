@@ -12,6 +12,7 @@ import { readDraft, writeDraft, type Draft } from './drafts'
 import { Classification, HistoryPanel, References } from './editor-dialogs'
 import { localDate, useDebounce } from './hooks'
 import { Markdown } from './markdown'
+import { IndexButton } from './knowledge-index'
 import type { Attachment, Folder, KnowledgeDocument, Layout, Tag, User } from './types'
 
 const extensions = [markdown(), EditorView.lineWrapping, EditorView.contentAttributes.of({ 'aria-label': 'Markdown 正文' })]
@@ -199,6 +200,7 @@ export function Editor({ initial, user, folders, tags, open, removed, invalidate
         <span>{(readOnly ? doc.body : draft.body).length.toLocaleString()} 字符</span>
         {ownerTags.map(tag => <span className="pill" key={tag.id}><TagDot name={tag.name} />{tag.name}</span>)}
         {!readOnly && <button className="text-button" onClick={() => setPanel('classify')}>整理分类</button>}
+        {!readOnly && <IndexButton id={doc.id} folders={folders} tags={tags} notify={notify} changed={invalidate} />}
       </div>
     </div>
   )

@@ -26,9 +26,30 @@ class Settings(BaseSettings):
     kl_session_hours: int = Field(72, ge=1, le=720)
     kl_upload_max_bytes: int = Field(10 * 1024**2, ge=1024, le=20 * 1024**2)
     kl_storage_max_bytes: int = Field(256 * 1024**2, ge=1024, le=8 * 1024**3)
+    kl_llm_base: str = ""
+    kl_llm_key: SecretStr = SecretStr("")
+    kl_llm_model: str = ""
+    kl_embed_base: str = ""
+    kl_embed_key: SecretStr = SecretStr("")
+    kl_embed_model: str = ""
+    kl_embed_dimension: int = Field(0, ge=0, le=8192)
+    kl_rerank_base: str = ""
+    kl_rerank_key: SecretStr = SecretStr("")
+    kl_rerank_model: str = ""
+    kl_ai_timeout: int = Field(60, ge=3, le=180)
+    kl_ai_max_tokens: int = Field(1800, ge=128, le=8192)
+    kl_ai_temperature: float = Field(0.1, ge=0, le=1)
+    kl_chunk_size: int = Field(640, ge=160, le=1800)
+    kl_chunk_overlap: int = Field(72, ge=0, le=600)
+    kl_top_k: int = Field(6, ge=1, le=16)
+    kl_similarity: float = Field(0.5, ge=0, le=1)
+    kl_context_chars: int = Field(6500, ge=1000, le=24000)
+    kl_web_timeout: int = Field(12, ge=3, le=30)
 
     @model_validator(mode="after")
     def validate_deployment(self) -> "Settings":
+        if self.kl_chunk_overlap >= self.kl_chunk_size:
+            raise ValueError("KL_CHUNK_OVERLAP must be smaller than KL_CHUNK_SIZE")
         origin = urlsplit(self.kl_public_origin)
         if (
             origin.scheme not in {"http", "https"}

@@ -42,6 +42,13 @@ def database(pg_connection_options) -> Iterator[str]:
                 patch.setenv("KL_ENV", "development")
                 patch.setenv("KL_ALLOW_REGISTRATION", "true")
                 patch.setenv("KL_PUBLIC_ORIGIN", "http://testserver")
+                # Ordinary test runs never send data to an operator's model account.
+                if os.environ.get("KL_EVAL_LIVE") != "1":
+                    for kind in ("LLM", "EMBED", "RERANK"):
+                        patch.setenv(f"KL_{kind}_MODEL", "")
+                        patch.setenv(f"KL_{kind}_KEY", "")
+                    patch.setenv("KL_SIMILARITY", "0.5")
+                    patch.setenv("KL_TOP_K", "6")
                 get_settings.cache_clear()
                 config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
                 command.upgrade(config, "head")

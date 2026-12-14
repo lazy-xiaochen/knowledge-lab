@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import Problem, conflict
 from app.models.knowledge import Attachment, Document
+from app.rag import extract, indexing
 
 IMAGE_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp", "GIF": "image/gif"}
 IMAGE_EXTENSIONS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP", ".gif": "GIF"}
@@ -44,7 +45,13 @@ def file_type(name: str, data: bytes) -> str:
             raise Problem(415, "invalid_image", "图片损坏、格式不符或尺寸过大") from error
     if extension == ".pdf" and data[:5] == b"%PDF-" and data.rstrip().endswith(b"%%EOF"):
         return "application/pdf"
-    if extension in {".md", ".txt", ".csv", ".log"}:
+    if extension == ".docx":
+        extract.docx(data)
+        return "application/octet-stream"
+    if extension in {".html", ".htm"}:
+        extract.html_text(data)
+        return "text/plain"
+    if extension in {".md", ".markdown", ".txt", ".csv", ".log"}:
         try:
             content = data.decode("utf-8-sig")
             if any(ord(char) < 32 and char not in "\n\r\t" for char in content):
@@ -52,7 +59,9 @@ def file_type(name: str, data: bytes) -> str:
         except UnicodeError as error:
             raise Problem(415, "invalid_text", "文本文档必须使用 UTF-8 编码") from error
         return "text/plain"
-    raise Problem(415, "file_type_denied", "仅支持 PNG、JPEG、WebP、GIF、PDF 和 UTF-8 文本")
+    raise Problem(
+        415, "file_type_denied", "仅支持 PNG、JPEG、WebP、GIF、PDF、DOCX、HTML 和 UTF-8 文本"
+    )
 
 
 def save(db: Session, item: Document, filename: str, data: bytes, quota: int) -> Attachment:
@@ -74,5 +83,7 @@ def save(db: Session, item: Document, filename: str, data: bytes, quota: int) ->
         content=data,
     )
     db.add(result)
+    if not mime.startswith("image/"):
+        indexing.changed(db, item)
     db.commit()
     return result

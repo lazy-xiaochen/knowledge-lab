@@ -8,6 +8,7 @@ from sqlalchemy.orm import undefer
 from app.api.deps import Config, CurrentUser, Db
 from app.core.errors import Problem, missing
 from app.models.knowledge import Attachment
+from app.rag import indexing
 from app.repositories import knowledge
 from app.schemas.knowledge import AttachmentOut
 from app.services import storage
@@ -71,7 +72,9 @@ def download(attachment_id: UUID, db: Db, user: CurrentUser, inline: bool = Fals
 @router.delete("/attachments/{attachment_id}", status_code=204)
 def delete_attachment(attachment_id: UUID, db: Db, user: CurrentUser):
     item = owned_attachment(db, user, attachment_id)
-    knowledge.document(db, user.id, item.document_id, visible=True)
+    document = knowledge.document(db, user.id, item.document_id, visible=True)
+    if not item.mime.startswith("image/"):
+        indexing.changed(db, document, removed=True)
     db.delete(item)
     db.commit()
     return Response(status_code=204)

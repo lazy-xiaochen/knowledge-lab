@@ -59,3 +59,19 @@
 ```
 
 响应头的 `X-Request-Id` 可用于查询服务器错误日志。身份相关输入、验证失败的原始值和内部异常详情不在响应体内回显。
+
+## 智能问答
+
+以下路径使用 `/api/ai` 前缀，均要求已登录，写请求沿用 `X-KL-Request: 1`。账号从当前会话取得。范围参数 `document`、`folder`、`tag` 是可选 UUID，组合时取交集。
+
+| 方法及路径 | 说明 |
+| --- | --- |
+| GET /config、POST /test | 读取非敏感模型参数，实际调用已配置接口测试。 |
+| GET /sources | 可按范围和标题 `q` 筛选，`page` 从 1 开始，每页 30 项，返回本范围统计。 |
+| POST /sources | `action` 为 `add`、`remove`、`rebuild`。未传范围时必须显式传 `all_documents: true`。 |
+| POST /web、POST /web/{doc} | 导入 `url` 到可选 `folder`，或刷新本人的既有网页。重复或可能覆盖本地编辑时返回 409。 |
+| GET、POST /chats | 列出会话或用可选的 `title` 创建。 |
+| GET、PATCH、DELETE /chats/{id} | 读取历史、更新 `title` 或删除会话和所有问答快照。 |
+| POST /chats/{id}/ask | 传入 `question`、范围和 `mode`，支持 keyword、vector、hybrid、rerank。指定 `regenerate` 为最后一轮 ID 可重新生成原问题。 |
+
+提问响应为 `application/x-ndjson`，每行一个 JSON 对象。按 `type` 处理 `sources` 的候选证据、`delta` 的段落和 `done` 的 ID、模式、耗时。流中 `error` 表示失败，不能只看 HTTP 200。仅收到 `done` 才能确认提交。完整证据和校验过的引文可再次读取会话获取。断开读取可停止，服务商已接收的请求可能继续计费。

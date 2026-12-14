@@ -27,6 +27,7 @@ function AttachmentContent({ item }: { item: Attachment }) {
       .catch(error => { if (!controller.signal.aborted) setError(messageOf(error)) })
     return () => controller.abort()
   }, [item.id, item.mime])
+  if (item.mime === 'application/octet-stream') return <a href={attachmentUrl(item.id)}>下载 DOCX 查看原文</a>
   if (item.mime === 'application/pdf') return <Suspense fallback={<p role="status">正在加载 PDF 预览…</p>}>
     <PdfPreview url={attachmentUrl(item.id)} />
   </Suspense>
@@ -80,7 +81,7 @@ export function AttachmentPanel({ id, readOnly, insert, close, notify }: {
     {items.error && <ErrorNotice message={items.error} retry={items.retry} />}
     {error && <ErrorNotice message={error} />}
     {!readOnly && <label className="file-input">上传文件
-      <input type="file" disabled={pending} accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.txt,.md,.csv,.log"
+      <input type="file" disabled={pending} accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.txt,.md,.markdown,.csv,.log,.docx,.htm,.html"
         onChange={event => {
           const file = event.target.files?.[0]
           event.target.value = ''

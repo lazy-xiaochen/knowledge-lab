@@ -1,4 +1,6 @@
 import logging
+import threading
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Request
@@ -10,11 +12,12 @@ from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.api import accounts, attachments, catalog, documents, stats, transfer
+from app.api import accounts, attachments, catalog, documents, rag, stats, transfer
 from app.api.deps import browser_request
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import Problem
+from app.rag.indexing import worker
 from app.services.accounts import dummy_hash
 
 log = logging.getLogger("uvicorn.error")
@@ -90,7 +93,20 @@ def create_app() -> FastAPI:
     config = get_settings()
     # Precompute the dummy password hash so missing users follow the same login path.
     dummy_hash()
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        stop = threading.Event()
+        thread = threading.Thread(target=worker, args=(config, stop), daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join(timeout=2)
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Knowledge Lab",
         version="0.1.0",
         docs_url=None,
@@ -159,6 +175,7 @@ def create_app() -> FastAPI:
         attachments.router,
         stats.router,
         transfer.router,
+        rag.router,
     ):
         app.include_router(router, prefix="/api")
     return app

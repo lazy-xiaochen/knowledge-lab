@@ -2,7 +2,7 @@ from alembic import context
 
 from app.core.config import get_settings
 from app.core.db import get_engine
-from app.models import accounts, knowledge  # noqa: F401 — register tables
+from app.models import accounts, knowledge, rag  # noqa: F401 — register tables
 from app.models.base import Base
 
 if context.is_offline_mode():

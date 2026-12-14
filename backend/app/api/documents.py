@@ -9,6 +9,7 @@ from app.api.deps import CurrentUser, Db
 from app.core.errors import Problem, conflict
 from app.models.base import now
 from app.models.knowledge import Version
+from app.rag import indexing
 from app.repositories import knowledge
 from app.schemas.knowledge import (
     DocumentCreate,
@@ -89,6 +90,7 @@ def trash_document(
     documents.check_revision(item, expected_revision)
     item.deleted_at = now()
     item.revision += 1
+    indexing.changed(db, item)
     db.commit()
     return Response(status_code=204)
 
@@ -100,6 +102,7 @@ def restore(document_id: UUID, payload: Revision, db: Db, user: CurrentUser):
     if item.deleted_at is not None:
         item.deleted_at = None
         item.revision += 1
+        indexing.changed(db, item)
     return documents.commit_detail(db, item)
 
 

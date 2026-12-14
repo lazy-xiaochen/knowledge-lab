@@ -86,3 +86,12 @@ auth.json
 *.ppk
 *.partial
 *.mobileconfig
+*.gguf
+*.safetensors
+*.onnx
+*.onnx_data
+*.pt
+*.pth
+*.bin
+.huggingface/
+.ollama/

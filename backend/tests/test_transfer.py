@@ -181,7 +181,7 @@ def test_verified_backup_and_guarded_restore(database, pg_connection_options, re
                 ).fetchone() == (b"restored bytes",)
                 assert restored.execute("SELECT count(*) FROM login_sessions").fetchone() == (0,)
                 assert restored.execute("SELECT version_num FROM alembic_version").fetchone() == (
-                    "0001",
+                    "0002",
                 )
         finally:
             admin.execute(

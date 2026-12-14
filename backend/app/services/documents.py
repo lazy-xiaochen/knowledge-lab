@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, aliased
 from app.core.errors import conflict, missing
 from app.models.base import now
 from app.models.knowledge import Document, DocumentLink, DocumentTag, Tag, Version
+from app.rag import indexing
 from app.repositories import knowledge
 from app.schemas.knowledge import (
     DocumentCreate,
@@ -48,6 +49,7 @@ def update_tags(db: Session, item: Document, tag_ids: list[UUID]) -> None:
 
 
 def save_snapshot(db: Session, item: Document) -> None:
+    indexing.changed(db, item)
     db.add(
         Version(
             owner_id=item.owner_id,

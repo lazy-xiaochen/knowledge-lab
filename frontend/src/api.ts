@@ -7,7 +7,7 @@ export class ApiError extends Error {
 
 export const SESSION_EXPIRED = 'knowledge-lab:session-expired'
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers)
   if (init.method && init.method !== 'GET') headers.set('X-KL-Request', '1')
   if (typeof init.body === 'string') headers.set('Content-Type', 'application/json')
@@ -29,6 +29,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const fallback = response.status === 413 ? '请求超过大小限制。' : '服务暂时无法完成请求。'
     throw new ApiError(response.status, code, data?.error?.message ?? fallback)
   }
+  return response
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await request(path, init)
   return (response.status === 204 ? undefined : await response.json()) as T
 }
 

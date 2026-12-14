@@ -1,7 +1,7 @@
 import {
   Activity, Archive, ArrowDownWideNarrow, BookOpen, ChevronDown, ChevronLeft, ChevronRight, FileText, Folder as FolderIcon,
   FolderClosed, FolderOpen, History, List, Menu, MoreHorizontal, Network, Plus, Search, Settings,
-  Pin, SearchX, SlidersHorizontal, Star, Trash2, X,
+  Pin, SearchX, SlidersHorizontal, Star, Trash2, X, MessagesSquare,
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, messageOf, SESSION_EXPIRED } from './api'
@@ -15,11 +15,12 @@ import { DirectoryDialog, NewDocument, Preferences } from './workspace-dialogs'
 const Editor = lazy(() => import('./editor').then(module => ({ default: module.Editor })))
 const GraphView = lazy(() => import('./insights').then(module => ({ default: module.GraphView })))
 const StatsView = lazy(() => import('./insights').then(module => ({ default: module.StatsView })))
+const Assistant = lazy(() => import('./assistant'))
 const scopes = [
   ['active', '全部文档', BookOpen], ['favorite', '我的收藏', Star], ['recent', '最近阅读', History],
   ['archived', '已归档', Archive], ['trash', '回收站', Trash2],
 ] as const
-type View = 'documents' | 'graph' | 'stats'
+type View = 'documents' | 'graph' | 'stats' | 'ai'
 type Pane = 'nav' | 'list' | 'detail'
 type CatalogDialog = { kind: 'folder' | 'tag'; item?: Folder | Tag }
 
@@ -174,6 +175,7 @@ function Workspace({ user, update, onSignOut, notify }: {
   }
 
   function showInsight(next: View) {
+    if (next === 'ai') closeDocument()
     setView(next)
     setPane('detail')
   }
@@ -270,6 +272,8 @@ function Workspace({ user, update, onSignOut, notify }: {
             </div>)}
           </div>
           <div className="nav-group nav-footer"><div className="section-label">工具</div>
+            <button className={'nav-row' + (view === 'ai' ? ' current' : '')} onClick={() => showInsight('ai')}>
+              <MessagesSquare size={17} />智能问答</button>
             <button className={'nav-row' + (view === 'graph' ? ' current' : '')} onClick={() => showInsight('graph')}>
               <Network size={17} />关系图谱</button>
             <button className={'nav-row' + (view === 'stats' ? ' current' : '')} onClick={() => showInsight('stats')}>
@@ -348,7 +352,9 @@ function Workspace({ user, update, onSignOut, notify }: {
           </Suspense>}
         </section>
       </> : <Suspense fallback={<p className="pane-status" role="status">正在加载视图…</p>}>
-        {view === 'graph' ? <GraphView open={open} /> : <StatsView open={open} />}
+        {view === 'ai' ? <Assistant folders={folders.data ?? []} tags={labels.data ?? []}
+          open={open} notify={notify} changed={invalidate} /> :
+          view === 'graph' ? <GraphView open={open} /> : <StatsView open={open} />}
       </Suspense>}
     </main>
     {creating && <NewDocument folderId={folder === 'root' ? null : folder} tags={tags}
