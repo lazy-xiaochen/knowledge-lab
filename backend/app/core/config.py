@@ -37,7 +37,11 @@ class Settings(BaseSettings):
     kl_rerank_key: SecretStr = SecretStr("")
     kl_rerank_model: str = ""
     kl_ai_timeout: int = Field(60, ge=3, le=180)
-    kl_ai_max_tokens: int = Field(1800, ge=128, le=8192)
+    kl_ai_max_tokens: int = Field(4096, ge=128, le=16384)
+    kl_chat_max_tokens: int = Field(4096, ge=128, le=16384)
+    kl_reason_max_tokens: int = Field(8192, ge=128, le=16384)
+    kl_reason_timeout: int = Field(180, ge=3, le=240)
+    kl_web_search_enabled: bool = True
     kl_ai_temperature: float = Field(0.1, ge=0, le=1)
     kl_chunk_size: int = Field(640, ge=160, le=1800)
     kl_chunk_overlap: int = Field(72, ge=0, le=600)

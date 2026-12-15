@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.api.deps import Config, CurrentUser, Db, require_user
 from app.core.db import get_engine
@@ -20,7 +20,7 @@ from app.models.rag import Chat, Chunk, Source, Turn
 from app.rag import answer, extract, indexing, provider, search, web
 from app.repositories import knowledge
 from app.schemas.knowledge import DocumentCreate
-from app.schemas.rag import Ask, CreateChat, IndexAction, Scope, WebImport
+from app.schemas.rag import DIRECT_MODES, Ask, CreateChat, IndexAction, Scope, WebImport
 from app.services import documents
 from app.services.accounts import digest, throttle
 
@@ -47,6 +47,11 @@ def config(user: CurrentUser, cfg: Config):
         top_k=cfg.kl_top_k,
         threshold=cfg.kl_similarity,
         timeout=cfg.kl_ai_timeout,
+        chat_tokens=cfg.kl_chat_max_tokens,
+        reason_tokens=cfg.kl_reason_max_tokens,
+        knowledge_tokens=cfg.kl_ai_max_tokens,
+        reason_timeout=cfg.kl_reason_timeout,
+        web_search=provider.can_search(cfg),
         context=cfg.kl_context_chars,
         dimension=cfg.kl_embed_dimension,
     )
@@ -62,7 +67,7 @@ def test_connection(user: CurrentUser, db: Db, cfg: Config):
         result["rerank"] = provider.rerank(cfg, "测试", ["测试连接"]) == [0]
     if cfg.kl_llm_model:
         if not "".join(
-            provider.complete(cfg, [{"role": "user", "content": "请只回复 OK"}])
+            provider.complete(cfg, [{"role": "user", "content": "请只回复 OK"}], thinking=False)
         ).strip():
             raise provider.unavailable()
         result["llm"] = True
@@ -327,29 +332,44 @@ def release(owner, chat_id, request_id):
         db.commit()
 
 
-@router.post("/chats/{chat_id}/ask")
-def ask(chat_id: UUID, payload: Ask, db: Db, user: CurrentUser, cfg: Config):
-    owner = user.id
-    limit(db, owner, "ask", 50)
-    lock(db, owner)
-    chat = owned_chat(db, owner, chat_id)
-    if chat.busy_until and chat.busy_until > now():
-        raise conflict("该会话已有回答正在生成")
-    scope = Scope.model_validate(payload.model_dump(include=set(Scope.model_fields)))
-    last = db.scalars(
+def recent_context(db, owner, chat_id, payload, scope, cfg):
+    rounds = 6 if payload.direct else 3
+    query = (
         select(Turn)
         .where(Turn.owner_id == owner, Turn.chat_id == chat_id)
         .order_by(Turn.created_at.desc())
-        .limit(4)
-    ).all()
+        .limit(rounds + 1)
+    )
+    if payload.direct:
+        query = query.options(defer(Turn.evidence, raiseload=True))
+    last = db.scalars(query).all()
     if payload.regenerate:
         if not last or last[0].id != payload.regenerate or last[0].question != payload.question:
             raise conflict("仅可重新生成最近一次回答")
+        previous = last[0].mode
+        if last[0].scope.get("web_query"):
+            raise conflict("联网问题请确认搜索词后重新发送")
+        if (payload.direct or previous in DIRECT_MODES) and previous != payload.mode:
+            raise conflict("请在原模式下重新生成，切换模式后请发送新问题")
         last = last[1:]
+    # Neither past private conversations nor previous web content should cross this boundary.
+    if payload.web_query:
+        return []
     context = []
-    for turn in last[:3]:
-        if turn.scope != scope.model_dump(mode="json"):
+    remaining = cfg.kl_context_chars
+    requested_scope = scope.model_dump(mode="json")
+    for turn in last[:rounds]:
+        # An unrestricted document scope still belongs to the knowledge base.
+        if (turn.mode in DIRECT_MODES) != payload.direct or turn.scope != requested_scope:
             break
+        if payload.direct:
+            remaining -= len(turn.question)
+            if remaining <= 0:
+                break
+            reply = turn.answer[:remaining]
+            context.insert(0, {"question": turn.question, "answer": reply})
+            remaining -= len(reply)
+            continue
         if turn.evidence:
             ids = [UUID(row["chunk"]) for row in turn.evidence]
             if len(
@@ -357,13 +377,64 @@ def ask(chat_id: UUID, payload: Ask, db: Db, user: CurrentUser, cfg: Config):
             ) != len(ids):
                 break
         context.insert(0, {"question": turn.question[:300], "answer": turn.answer[:400]})
+    return context
+
+
+def continuation(db, owner, chat_id, payload, cfg):
+    turn = db.scalar(
+        select(Turn)
+        .where(Turn.owner_id == owner, Turn.chat_id == chat_id)
+        .order_by(Turn.created_at.desc())
+        .limit(1)
+    )
+    if (
+        not turn
+        or turn.id != payload.continue_from
+        or turn.question != payload.question
+        or turn.timings.get("incomplete") not in answer.INTERRUPTIONS.values()
+        or (turn.mode if turn.mode in DIRECT_MODES else "knowledge")
+        != (payload.mode if payload.direct else "knowledge")
+    ):
+        raise conflict("只能在原模式下继续最近一条未完成的回答")
+    if len(turn.answer) >= answer.MAX_ANSWER:
+        raise conflict("本条回答已达长度上限，请另起问题")
+    scope = Scope.model_validate({key: turn.scope.get(key) for key in Scope.model_fields})
+    answer.check_sources(db, owner, scope, cfg, turn.evidence)
+    return scope, dict(
+        text=turn.answer, evidence=turn.evidence, web_query=turn.scope.get("web_query")
+    )
+
+
+@router.post("/chats/{chat_id}/ask")
+def ask(chat_id: UUID, payload: Ask, db: Db, user: CurrentUser, cfg: Config):
+    owner = user.id
+    limit(db, owner, "ask", 50)
+    if payload.web_query:
+        if not provider.can_search(cfg):
+            raise conflict("联网搜索不可用，请检查 DeepSeek 官方服务配置或关闭联网搜索")
+        limit(db, owner, "search", 20)
+    lock(db, owner)
+    chat = owned_chat(db, owner, chat_id)
+    if chat.busy_until and chat.busy_until > now():
+        raise conflict("该会话已有回答正在生成")
+    if (payload.direct or payload.continue_from) and not cfg.kl_llm_model:
+        raise conflict("未配置生成模型，请先配置模型服务或切换至知识库查找原文")
+    prior = None
+    if payload.continue_from:
+        scope, prior = continuation(db, owner, chat_id, payload, cfg)
+        context = []
+    else:
+        scope = Scope.model_validate(payload.model_dump(include=set(Scope.model_fields)))
+        context = recent_context(db, owner, chat_id, payload, scope, cfg)
     request_id = chat.request_id = uuid4()
-    chat.busy_until = now() + timedelta(seconds=cfg.kl_ai_timeout * 4 + 60)
+    chat.busy_until = now() + timedelta(seconds=cfg.kl_ai_timeout * 3 + cfg.kl_reason_timeout + 60)
     db.commit()
 
     async def events():
         cancelled = threading.Event()
-        stream = answer.run(cfg, owner, chat_id, request_id, payload, scope, context, cancelled)
+        stream = answer.run(
+            cfg, owner, chat_id, request_id, payload, scope, context, cancelled, prior
+        )
         try:
             while event := await asyncio.to_thread(next, stream, None):
                 yield json.dumps(event, ensure_ascii=False) + "\n"

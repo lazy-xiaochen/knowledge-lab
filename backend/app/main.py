@@ -108,7 +108,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         lifespan=lifespan,
         title="Knowledge Lab",
-        version="0.1.0",
+        version="0.3.0",
         docs_url=None,
         openapi_url="/api/openapi.json",
         redoc_url=None,

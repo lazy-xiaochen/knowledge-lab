@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg import sql
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.db import get_engine
 from app.main import create_app
 
@@ -44,6 +44,7 @@ def database(pg_connection_options) -> Iterator[str]:
                 patch.setenv("KL_PUBLIC_ORIGIN", "http://testserver")
                 # Ordinary test runs never send data to an operator's model account.
                 if os.environ.get("KL_EVAL_LIVE") != "1":
+                    patch.setitem(Settings.model_config, "env_file", None)
                     for kind in ("LLM", "EMBED", "RERANK"):
                         patch.setenv(f"KL_{kind}_MODEL", "")
                         patch.setenv(f"KL_{kind}_KEY", "")

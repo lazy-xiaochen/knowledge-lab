@@ -66,12 +66,20 @@
 
 | 方法及路径 | 说明 |
 | --- | --- |
-| GET /config、POST /test | 读取非敏感模型参数，实际调用已配置接口测试。 |
+| GET /config、POST /test | 读取非敏感模型参数、各模式输出上限和 `web_search` 可用状态。测试会实际调用已配置的模型接口，不搜索网页。 |
 | GET /sources | 可按范围和标题 `q` 筛选，`page` 从 1 开始，每页 30 项，返回本范围统计。 |
 | POST /sources | `action` 为 `add`、`remove`、`rebuild`。未传范围时必须显式传 `all_documents: true`。 |
 | POST /web、POST /web/{doc} | 导入 `url` 到可选 `folder`，或刷新本人的既有网页。重复或可能覆盖本地编辑时返回 409。 |
 | GET、POST /chats | 列出会话或用可选的 `title` 创建。 |
 | GET、PATCH、DELETE /chats/{id} | 读取历史、更新 `title` 或删除会话和所有问答快照。 |
-| POST /chats/{id}/ask | 传入 `question`、范围和 `mode`，支持 keyword、vector、hybrid、rerank。指定 `regenerate` 为最后一轮 ID 可重新生成原问题。 |
+| POST /chats/{id}/ask | 传入 `question` 和 `mode`。知识库支持 keyword、vector、hybrid（默认）、rerank 和可选范围。chat 为日常对话，reason 为分析推理，两者均不接受文档范围。 |
 
-提问响应为 `application/x-ndjson`，每行一个 JSON 对象。按 `type` 处理 `sources` 的候选证据、`delta` 的段落和 `done` 的 ID、模式、耗时。流中 `error` 表示失败，不能只看 HTTP 200。仅收到 `done` 才能确认提交。完整证据和校验过的引文可再次读取会话获取。断开读取可停止，服务商已接收的请求可能继续计费。
+提问可选以下互斥字段。
+
+- `web_query` 为经用户确认的单行搜索词，1 至 128 字符。省略时不会联网。必须启用官方 DeepSeek 服务。搜索词保存在历史的 `scope.web_query`，网页证据以 `kind: "web"` 区分，包含标题、站点、检索时间、摘要和 URL，无本地文档 ID。
+- `regenerate` 为最后一轮 ID。原问题和回答模式须匹配，联网问题需作为新问题重新提交。
+- `continue_from` 为最后一条未完成回答的 ID。传原问题和模式，省略范围及搜索词。服务端复核归属、来源和状态后沿用原快照，续写成功后更新同一条记录。
+
+提问响应为 `application/x-ndjson`，每行一个 JSON 对象。按 `type` 处理 `sources` 的候选证据、`delta` 的正文和 `done` 的 ID、模式、耗时。普通对话和推理直接拼接文本，知识库和联网回答按段落用两个换行拼接。续写只推送新增内容。流中 `error` 表示失败，不能只看 HTTP 200。仅收到 `done` 才能确认提交。
+
+已保存部分回答时，`timings.incomplete` 为 `length`、`timeout` 或 `network`，可手动续写。`capacity` 表示达到单条回答总容量，需要另起问题。完整证据和校验过的引文可再次读取会话获取。断开读取可停止，服务商已接收的请求可能继续计费。
